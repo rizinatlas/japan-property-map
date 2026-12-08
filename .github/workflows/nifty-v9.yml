@@ -1,0 +1,16 @@
+name: Nifty V9 extraction
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - run: python scripts/nifty_collect.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nifty-preview
+          path: nifty-preview.json
