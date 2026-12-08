@@ -1,0 +1,38 @@
+name: HOMES access diagnostic
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  diagnostic:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Check access policy and listing endpoint
+        shell: python
+        run: |
+          import urllib.request, urllib.error, urllib.robotparser
+          base = "https://www.homes.co.jp"
+          target = base + "/mansion/chuko/theme/11114/tokyo/list/"
+          agent = "JapanPropertyMapResearch/0.1"
+          def get(url):
+              try:
+                  with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent":agent}), timeout=20) as r:
+                      return r.status, r.read(2000000).decode("utf-8", errors="replace")
+              except urllib.error.HTTPError as e:
+                  return e.code, ""
+          status, body = get(base + "/robots.txt")
+          print("robots status:", status)
+          if status != 200:
+              print("Stopped: access policy unavailable")
+              exit(0)
+          rp = urllib.robotparser.RobotFileParser()
+          rp.parse(body.splitlines())
+          if not rp.can_fetch(agent, target):
+              print("Stopped: robots policy disallows target")
+              exit(0)
+          status, body = get(target)
+          print("Listing HTTP status:", status)
+          print("HTML length:", len(body))
+          if status != 200:
+              print("Stopped: endpoint unavailable")
