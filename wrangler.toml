@@ -4,4 +4,9 @@ compatibility_date = "2026-01-01"
 [assets]
 directory = "./public"
 binding = "ASSETS"
-# Add D1 binding DB with your actual database_id before deploying.
+
+
+[[d1_databases]]
+binding = "DB"
+database_name = "Japan-property-db"
+database_id = "5420d8a0-0148-4e2e-8330-da6b731269fd"
