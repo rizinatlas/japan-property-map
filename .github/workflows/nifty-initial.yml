@@ -18,7 +18,7 @@ jobs:
           COLLECTOR_TEST_TOKEN: ${{ secrets.COLLECTOR_TEST_TOKEN }}
         shell: python
         run: |
-          import os, json, urllib.request
+          import os, json, urllib.request, urllib.error
           token=os.environ.get("COLLECTOR_TEST_TOKEN")
           if not token:
               raise SystemExit("Missing COLLECTOR_TEST_TOKEN repository secret")
@@ -27,8 +27,13 @@ jobs:
           total=0
           for i in range(0,len(rows),10):
               req=urllib.request.Request("https://japan-property-map.unknownid2.workers.dev/api/nifty/import",data=json.dumps(rows[i:i+10]).encode(),headers={"Authorization":"Bearer "+token,"Content-Type":"application/json"},method="POST")
-              with urllib.request.urlopen(req,timeout=45) as r:
-                  result=json.load(r)
+              try:
+                  with urllib.request.urlopen(req,timeout=45) as r:
+                      result=json.load(r)
+              except urllib.error.HTTPError as e:
+                  print("Import HTTP status:",e.code,"server:",e.headers.get("Server"),"CF-Ray:",e.headers.get("CF-Ray"))
+                  print("Response:",e.read(1500).decode("utf-8",errors="replace"))
+                  raise SystemExit("Import rejected; artifact retained")
               print(result)
               total+=result["saved"]
           print("Total new observations:",total)
