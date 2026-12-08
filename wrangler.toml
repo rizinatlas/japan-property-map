@@ -12,4 +12,4 @@ database_name = "Japan-property-db"
 database_id = "5420d8a0-0148-4e2e-8330-da6b731269fd"
 
 [triggers]
-crons = ["0 23 * * *"]
+crons = ["0 23 * * *", "*/5 * * * *"]
