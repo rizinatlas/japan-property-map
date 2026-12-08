@@ -1,0 +1,41 @@
+name: Nifty recover import
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: Previous initial collection run ID
+        required: true
+permissions:
+  contents: read
+  actions: read
+jobs:
+  recover:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v5
+        with:
+          name: nifty-initial
+          run-id: ${{ inputs.run_id }}
+          github-token: ${{ github.token }}
+      - name: Retry import and diagnose response
+        env:
+          COLLECTOR_TEST_TOKEN: ${{ secrets.COLLECTOR_TEST_TOKEN }}
+        shell: python
+        run: |
+          import os,json,urllib.request,urllib.error
+          token=os.environ.get("COLLECTOR_TEST_TOKEN")
+          if not token: raise SystemExit("Missing secret")
+          rows=json.load(open("nifty-initial.json",encoding="utf-8"))
+          print("Recovered candidates:",len(rows))
+          total=0
+          for i in range(0,len(rows),10):
+              req=urllib.request.Request("https://japan-property-map.unknownid2.workers.dev/api/nifty/import",data=json.dumps(rows[i:i+10]).encode(),headers={"Authorization":"Bearer "+token,"Content-Type":"application/json"},method="POST")
+              try:
+                  with urllib.request.urlopen(req,timeout=45) as r: result=json.load(r)
+              except urllib.error.HTTPError as e:
+                  print("HTTP",e.code,"CF-Ray",e.headers.get("CF-Ray"))
+                  print(e.read(1500).decode("utf-8",errors="replace"))
+                  raise SystemExit("Import rejected")
+              print(result)
+              total+=result["saved"]
+          print("Total saved:",total)
