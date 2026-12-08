@@ -1,6 +1,9 @@
 export async function geo(req,env){
  if(req.method!=='POST')return new Response('POST required',{status:405});
  if(!env.COLLECTOR_TEST_TOKEN||req.headers.get('Authorization')!=='Bearer '+env.COLLECTOR_TEST_TOKEN)return Response.json({error:'unauthorized'},{status:401});
+ return geoBatch(env);
+}
+export async function geoBatch(env){
  if(!env.GOOGLE_GEOCODING_API_KEY)return Response.json({error:'Missing GOOGLE_GEOCODING_API_KEY'},{status:503});
  const cols=(await env.DB.prepare("PRAGMA table_info(properties)").all()).results;
  if(!cols.some(c=>c.name==='geo_precision')){try{await env.DB.prepare("ALTER TABLE properties ADD COLUMN geo_precision TEXT").run()}catch(e){if(!String(e).includes('duplicate column'))throw e}}
