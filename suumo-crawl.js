@@ -26,5 +26,5 @@ export async function crawlCity(start,maxPages=8){
   }catch(e){errors.push(url+': '+String(e));break}
   if(pending.length)await new Promise(r=>setTimeout(r,1000));
  }
- return {pages:visited.size,pending:pending.length,parsed:rows.size,candidates:[...rows.values()].filter(candidate),errors,complete:pending.length===0&&errors.length===0};
+ return {pages:visited.size,pending:pending.length,parsed:rows.size,candidates:[...rows.values()].filter(r=>candidate(r,10000000)),errors,complete:pending.length===0&&errors.length===0};
 }
