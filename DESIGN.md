@@ -1,0 +1,4 @@
+# Japan Property Map v0.2 scaffold
+Weekly append-only observations from SUUMO and HOME'S, subject to permitted access. No screenshot images. Permanent property IDs; cross-source identity must be verified before merging. Do not treat missing observations or failed runs as sold. Default filters: 500万円, 35–60㎡, 2K/2DK/2LDK. New seismic approval, RC/SRC, fees, access and transit filters still require implementation. Station-to-Shinjuku transit duration is separate from door-to-door duration. Unknown times are null. No invented live data.
+Deployment: create D1, add DB binding in wrangler.toml, apply schema.sql, deploy Worker. Google Maps browser key is entered locally; restrict it to the deployed domain. Production map ID and server-side Routes integration pending.
+Not implemented: source crawlers, weekly cron, identity matching, ingestion, price history UI, favorites, route lookup, production testing. No existing MMA repositories modified.
