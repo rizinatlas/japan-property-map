@@ -1,0 +1,3 @@
+CREATE TABLE IF NOT EXISTS properties(id INTEGER PRIMARY KEY AUTOINCREMENT, identity_key TEXT UNIQUE NOT NULL, name TEXT NOT NULL, address TEXT, lat REAL, lng REAL, station TEXT, station_lat REAL, station_lng REAL, train_min INTEGER);
+CREATE TABLE IF NOT EXISTS runs(week TEXT PRIMARY KEY, complete INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS observations(week TEXT NOT NULL REFERENCES runs(week), property_id INTEGER NOT NULL REFERENCES properties(id), source TEXT NOT NULL, listing_id TEXT NOT NULL, url TEXT NOT NULL, price INTEGER NOT NULL, area REAL, layout TEXT, built TEXT, fee INTEGER, raw TEXT, PRIMARY KEY(week,source,listing_id));
