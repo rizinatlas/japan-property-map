@@ -2,9 +2,13 @@ export async function transit(env){
  const key=env.GOOGLE_GEOCODING_API_KEY;if(!key)return {error:'missing key'};
  const db=env.DB;
  await db.prepare("CREATE TABLE IF NOT EXISTS station_routes_jp(station_key TEXT PRIMARY KEY,lat REAL,lng REAL,minutes INTEGER,transfers INTEGER,updated INTEGER)").run();
- const rows=(await db.prepare("SELECT p.id,p.address,p.station,o.raw FROM properties p JOIN observations o ON o.property_id=p.id WHERE p.train_min IS NULL AND o.week=(SELECT MAX(week) FROM observations WHERE property_id=p.id) ORDER BY p.id LIMIT 20").all()).results;
+ await db.prepare("CREATE TABLE IF NOT EXISTS transit_retry(property_id INTEGER PRIMARY KEY,retry_after INTEGER)").run();
+ const cols=(await db.prepare("PRAGMA table_info(properties)").all()).results;
+ for(const name of ['transfers','access_min','total_min'])if(!cols.some(c=>c.name===name)){try{await db.prepare('ALTER TABLE properties ADD COLUMN '+name+' INTEGER').run()}catch(e){if(!String(e).includes('duplicate column'))throw e}}
+ const rows=(await db.prepare("SELECT p.id,p.address,p.station,o.raw FROM properties p JOIN observations o ON o.property_id=p.id WHERE (p.train_min IS NULL OR p.transfers IS NULL) AND NOT EXISTS (SELECT 1 FROM transit_retry t WHERE t.property_id=p.id AND t.retry_after>unixepoch()*1000) AND o.week=(SELECT MAX(week) FROM observations WHERE property_id=p.id) ORDER BY p.id LIMIT 20").all()).results;
  let saved=0;const errors=[];
  for(const r of rows){
+ await db.prepare('INSERT OR REPLACE INTO transit_retry VALUES (?,?)').bind(r.id,Date.now()+86400000).run();
  let raw;try{raw=JSON.parse(r.raw)}catch{continue}
  const access=String(raw.access||raw.fields?.mh_d_traffic_text||'').normalize('NFKC');
  const m=access.match(/^(.*?)\s*[「『]?([^「『」』\s]+)[」』]?駅/);
@@ -26,7 +30,9 @@ export async function transit(env){
  const minutes=Math.ceil(best.durationSecs/60),transfers=best.transferCount;
  cached={lat,lng,minutes,transfers};await db.prepare("INSERT OR REPLACE INTO station_routes_jp VALUES (?,?,?,?,?,?)").bind(stationKey,lat,lng,minutes,transfers,Date.now()).run();
  }catch(e){errors.push({id:r.id,reason:'lookup failed'});continue}}
- await db.prepare("UPDATE properties SET station=?,station_lat=?,station_lng=?,train_min=? WHERE id=?").bind(station,cached.lat,cached.lng,cached.minutes,r.id).run();saved++;
+ const walk=access.match(/徒歩\s*(\d+)\s*分/),bus=access.match(/バス\s*(\d+)\s*分/);
+ const accessMin=walk||bus?Number(walk?.[1]||0)+Number(bus?.[1]||0):null;
+ await db.prepare("UPDATE properties SET station=?,station_lat=?,station_lng=?,train_min=?,transfers=?,access_min=?,total_min=? WHERE id=?").bind(station,cached.lat,cached.lng,cached.minutes,cached.transfers,accessMin,accessMin===null?null:accessMin+cached.minutes,r.id).run();saved++;
  if(saved>=3)break;
  }
  return {saved,errors,attempted:rows.length};
