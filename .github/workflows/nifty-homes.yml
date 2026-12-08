@@ -1,0 +1,45 @@
+name: Nifty HOMES listing diagnostic
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  diagnostic:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Extract HOME'S listing evidence
+        shell: python
+        run: |
+          import urllib.request, urllib.error, urllib.robotparser, re, html
+          base="https://myhome.nifty.com"
+          target=base+"/chuko-mansion/sc_price-1000-less-buc/tokyo/ome_st/"
+          agent="JapanPropertyMapResearch/0.1"
+          def get(url):
+              try:
+                  with urllib.request.urlopen(urllib.request.Request(url,headers={"User-Agent":agent}),timeout=20) as r:
+                      return r.status,r.read(4000000).decode("utf-8",errors="replace")
+              except urllib.error.HTTPError as e:
+                  return e.code,""
+          status,body=get(base+"/robots.txt")
+          if status!=200:
+              print("Stopped: robots unavailable",status)
+              exit()
+          rp=urllib.robotparser.RobotFileParser()
+          rp.parse(body.splitlines())
+          if not rp.can_fetch(agent,target):
+              print("Stopped: robots disallows target")
+              exit()
+          status,body=get(target)
+          print("Listing HTTP status:",status)
+          if status!=200:
+              exit()
+          ids=set(re.findall(r'\bhomesf_[A-Za-z0-9_-]+',body,re.I))
+          print("HOME'S source identifiers:",sorted(ids))
+          for m in list(re.finditer(r'data-buy-tracking-keep=["\']homesf_[^"\']+',body,re.I))[:8]:
+              section=body[max(0,m.start()-1500):m.end()+6500]
+              section=re.split(r'data-buy-tracking-keep=',section,maxsplit=2)[0] if False else section
+              print("SOURCE MARKER:",m.group())
+              print("Nearby links:",re.findall(r'href=["\']([^"\']+)["\']',section)[:12])
+              print("Nearby visible text:",re.sub(r'\s+',' ',html.unescape(re.sub(r'<[^>]+>',' ',section)))[:1600])
+          print("No database writes; nearby text requires attribution verification.")
