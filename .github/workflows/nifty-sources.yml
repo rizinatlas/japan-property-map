@@ -1,0 +1,57 @@
+name: Nifty source diagnostic
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  diagnostic:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Inspect provider attribution
+        shell: python
+        run: |
+          import urllib.request, urllib.error, urllib.robotparser, re, html, time
+          base = "https://myhome.nifty.com"
+          target = base + "/chuko-mansion/sc_price-1000-less-buc/tokyo/search/"
+          agent = "JapanPropertyMapResearch/0.1"
+          def get(url):
+              try:
+                  with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent":agent}), timeout=20) as r:
+                      return r.status, r.read(4000000).decode("utf-8", errors="replace")
+              except urllib.error.HTTPError as e:
+                  return e.code, ""
+          status, body = get(base + "/robots.txt")
+          if status != 200:
+              print("Stopped: robots unavailable", status)
+              exit(0)
+          rp = urllib.robotparser.RobotFileParser()
+          rp.parse(body.splitlines())
+          if not rp.can_fetch(agent, target):
+              print("Stopped: robots disallows listing")
+              exit(0)
+          status, body = get(target)
+          print("Listing status:", status)
+          if status != 200:
+              exit(0)
+          pattern = r"suumo|スーモ|lifull|homes\.co\.jp|ホームズ|at.?home|アットホーム|realestate\.yahoo|Yahoo.{0,10}不動産|情報提供元|提供元|掲載元|物件提供"
+          def inspect(label, body):
+              print(label)
+              for m in list(re.finditer(pattern, body, re.I))[:40]:
+                  print(html.unescape(body[max(0,m.start()-100):m.end()+120]).replace("\n"," "))
+          inspect("Listing provider evidence", body)
+          links = list(dict.fromkeys(re.findall(r'/chuko-mansion/tokyo/[a-z0-9_]+/detail_[a-f0-9]+/', body)))
+          print("Unique detail links:", len(links))
+          for path in links[:3]:
+              url = base + path
+              if not rp.can_fetch(agent,url):
+                  print("Detail disallowed", path)
+                  continue
+              time.sleep(3)
+              status, detail = get(url)
+              print("Detail status:", status, path)
+              if status == 200:
+                  inspect("Detail provider evidence", detail)
+              elif status in (403,429):
+                  break
+          print("Provider counts not inferred from raw mentions; attribution must be verified.")
