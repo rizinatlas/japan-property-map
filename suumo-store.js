@@ -4,7 +4,7 @@ export async function saveCity(env,url){
  const known=await env.DB.prepare("SELECT identity_key FROM properties WHERE identity_key LIKE 'SUUMO:%'").all();
  const tracked=new Set(known.results.map(r=>r.identity_key.slice(6)));
  const result=await crawlCity(url,8,tracked);
- if(!result.complete)return {...result,saved:0,day,marketComplete:false};
+ // Save valid observations even when coverage is partial; never mark market complete.
  await env.DB.prepare('INSERT OR IGNORE INTO runs(week,complete) VALUES (?,0)').bind(day).run();
  let saved=0;
  for(const r of result.candidates){
