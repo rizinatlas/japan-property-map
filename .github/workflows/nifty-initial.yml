@@ -1,6 +1,8 @@
 name: Nifty initial collection
 on:
   workflow_dispatch:
+  schedule:
+    - cron: '0 23 * * *'
 permissions:
   contents: read
 jobs:
@@ -10,6 +12,26 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - run: python -u scripts/nifty_initial.py
+      - name: Import candidates into D1
+        if: always()
+        env:
+          COLLECTOR_TEST_TOKEN: ${{ secrets.COLLECTOR_TEST_TOKEN }}
+        shell: python
+        run: |
+          import os, json, urllib.request
+          token=os.environ.get("COLLECTOR_TEST_TOKEN")
+          if not token:
+              raise SystemExit("Missing COLLECTOR_TEST_TOKEN repository secret")
+          with open("nifty-initial.json",encoding="utf-8") as f:
+              rows=json.load(f)
+          total=0
+          for i in range(0,len(rows),10):
+              req=urllib.request.Request("https://japan-property-map.unknownid2.workers.dev/api/nifty/import",data=json.dumps(rows[i:i+10]).encode(),headers={"Authorization":"Bearer "+token,"Content-Type":"application/json"},method="POST")
+              with urllib.request.urlopen(req,timeout=45) as r:
+                  result=json.load(r)
+              print(result)
+              total+=result["saved"]
+          print("Total new observations:",total)
       - uses: actions/upload-artifact@v5
         if: always()
         with:
