@@ -37,15 +37,25 @@ def main():
     rp=urllib.robotparser.RobotFileParser();rp.parse(get(BASE+"/robots.txt").splitlines())
     rows=[];seen=set()
     regions="tokyo saitama kanagawa chiba ibaraki gunma tochigi yamanashi".split()
-    for region in regions:
-        target=BASE+"/chuko-mansion/sc_price-1000-less-buc/"+region+"/search/"
+    from urllib.parse import urlparse, parse_qs
+    queues={r:[BASE+'/chuko-mansion/sc_price-1000-less-buc/'+r+'/search/'] for r in regions}
+    visited=set()
+    while any(queues.values()) and time.monotonic()<deadline:
+      for region in regions:
+        if not queues[region]: continue
+        target=queues[region].pop(0)
+        if target in visited: continue
+        visited.add(target)
         if time.monotonic()>deadline: break
         if not rp.can_fetch(AGENT,target): continue
         try: body=get(target)
         except urllib.error.HTTPError as e:
             print(region,e.code)
-            if e.code in (403,429): break
+            if e.code in (403,429): return
             continue
+        for href in re.findall(r"""href=["\x27]([^"\x27]+)["\x27]""",body):
+            u=urljoin(target,html.unescape(href)); p=urlparse(u); t=urlparse(target)
+            if p.netloc==t.netloc and (p.path==t.path or re.fullmatch(re.escape("/chuko-mansion/sc_price-1000-less-buc/"+region+"/search/")+r"(?:page[_/-]?\d+/?)",p.path)) and (any(k.lower() in ("page","pageno","p") for k in parse_qs(p.query)) or p.path!=t.path) and u not in visited and u not in queues[region]: queues[region].append(u)
         links=list(dict.fromkeys(re.findall(r'/chuko-mansion/'+region+r'/[a-z0-9_]+/detail_[a-f0-9]+/',body)))
         print(region,"discovered",len(links),flush=True)
         for path in links:
@@ -67,7 +77,7 @@ def main():
             rows.append(row)
             with open("nifty-initial.json","w",encoding="utf-8") as out: json.dump(rows,out,ensure_ascii=False,indent=2)
             print("candidate",row["source"],row["source_ids"],price,flush=True)
-    print("Candidates:",len(rows),"detail pages:",len(seen),"coverage: partial first pages only")
+    print("Candidates:",len(rows),"detail pages:",len(seen),"listing pages:",len(visited),"remaining discovered pages:",sum(map(len,queues.values())),"coverage unverified")
 if __name__=="__main__":
     with open("nifty-initial.json","w") as out: out.write("[]")
     main()
