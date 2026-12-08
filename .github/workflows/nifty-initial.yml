@@ -1,0 +1,17 @@
+name: Nifty initial collection
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  collect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - run: python -u scripts/nifty_initial.py
+      - uses: actions/upload-artifact@v5
+        if: always()
+        with:
+          name: nifty-initial
+          path: nifty-initial.json
