@@ -1,4 +1,4 @@
-import urllib.request,urllib.error,urllib.robotparser,re,time,json,datetime,unicodedata
+import os,urllib.request,urllib.error,urllib.robotparser,re,time,json,datetime,unicodedata
 from bs4 import BeautifulSoup
 from urllib.parse import urljoin,urlparse,parse_qs
 from collections import deque
@@ -47,6 +47,15 @@ def verify_structure(row,rp):
 def main():
     rp=urllib.robotparser.RobotFileParser();rp.parse(get(BASE+"/robots.txt").splitlines())
     rows=[];seen=set();deadline=time.monotonic()+1800;queues=[];visited=set();failed=[]
+    endpoint="https://api.cloudflare.com/client/v4/accounts/bd16b43b16df771bf4372649587c9571/d1/database/5420d8a0-0148-4e2e-8330-da6b731269fd/query"
+    def state(sql,params=[]):
+        req=urllib.request.Request(endpoint,data=json.dumps({"sql":sql,"params":params}).encode(),headers={"Authorization":"Bearer "+os.environ["CLOUDFLARE_D1_TOKEN"],"Content-Type":"application/json"})
+        with urllib.request.urlopen(req,timeout=30) as res:d=json.load(res)
+        if not d.get("success"):raise RuntimeError("crawl state query failed")
+        return d["result"][0].get("results",[])
+    state("CREATE TABLE IF NOT EXISTS rental_crawl_progress(url TEXT PRIMARY KEY,last_success INTEGER NOT NULL)")
+    prior={r["url"]:r["last_success"] for r in state("SELECT url,last_success FROM rental_crawl_progress")}
+    completed=[]
     for region in REGIONS:
         root=BASE+"/chintai/"+region+"/"
         if not rp.can_fetch(AGENT,root):continue
@@ -58,7 +67,7 @@ def main():
             return rows
         cities=list(dict.fromkeys(re.findall(r"/chintai/"+region+r"/sc_[a-z0-9_]+/",body)))
         if region=="tokyo":cities=sorted(cities,key=lambda x:0 if "sc_ome/" in x else 1)
-        queues.append(deque(urljoin(BASE,p) for p in cities))
+        queues.append(deque(sorted((urljoin(BASE,p) for p in cities),key=lambda u:prior.get(u,0))))
         print(region,"cities",len(cities),flush=True)
     while any(queues) and time.monotonic()<deadline:
         for q in queues:
@@ -79,7 +88,10 @@ def main():
                 if u.netloc==base.netloc and u.path==base.path and set(params)=={"page"} and len(params["page"])==1 and params["page"][0].isdigit() and int(params["page"][0])>1:
                     target=u._replace(fragment="").geturl()
                     if target not in visited and target not in q:q.append(target)
+            completed.append(url)
+            with open('rental-progress.json','w') as f:json.dump(completed,f)
             print(url,"cumulative candidates",len(rows),flush=True)
+    with open("rental-progress.json","w") as f:json.dump(completed,f)
     print("Coverage pages",len(visited),"pending",sum(map(len,queues)),"failed",failed,flush=True)
     return rows
 if __name__=="__main__":
