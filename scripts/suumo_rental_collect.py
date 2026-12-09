@@ -19,9 +19,17 @@ def parse(body,url):
         x=el.select_one(sel);return norm(x.get_text(" ",strip=True)) if x else ""
     for c in soup.select(".cassetteitem"):
         name=txt(c,".cassetteitem_content-title");address=txt(c,".cassetteitem_detail-col1");access=txt(c,".cassetteitem_detail-col2");built=txt(c,".cassetteitem_detail-col3")
-        for r in c.select(".cassetteitem_other tbody tr"):
+        for rent_node in c.select(".cassetteitem_price--rent"):
+            r=rent_node.find_parent("tr")
+            if r is None:continue
             rent=yen(txt(r,".cassetteitem_price--rent"));fee=yen(txt(r,".cassetteitem_price--administration"));layout=txt(r,".cassetteitem_madori");a=re.match(r"[\d.]+",txt(r,".cassetteitem_menseki"))
             link=next((x.get("href") for x in r.select("a[href]") if re.search(r"/chintai/bc_\d+/",x.get("href",""))),None)
+            if not link:
+                parent=r.find_parent("tbody")
+                if parent:
+                    links=list(dict.fromkeys(x.get("href") for x in parent.select("a[href]") if re.search(r"/chintai/bc_\d+/",x.get("href",""))))
+                    if len(links)==1:link=links[0]
+            if "sc_ome/" in url:print("PARSE",repr((name,address,rent,fee,layout,a[0] if a else None,link)),flush=True)
             if not(name and address and link and rent is not None and fee is not None and 0<rent and rent+fee<=100000 and a and 35<=float(a[0])<=60 and layout in ("2K","2DK","2LDK")):continue
             yield [re.search(r"bc_(\d+)",link)[1],name,address,rent,fee,float(a[0]),layout,built,None,access,urljoin(url,link)]
 def main():
@@ -31,7 +39,10 @@ def main():
         root=BASE+"/chintai/"+region+"/"
         if not rp.can_fetch(AGENT,root):continue
         try:body=get(root)
-        except urllib.error.HTTPError as e:print("HTTP",e.code);break
+        except urllib.error.HTTPError as e:
+            print("HTTP",e.code,root)
+            if e.code==404:continue
+            break
         cities=list(dict.fromkeys(re.findall(r"/chintai/"+region+r"/sc_[a-z0-9_]+/",body)))
         if region=="tokyo":cities=sorted(cities,key=lambda x:0 if "sc_ome/" in x else 1)
         print(region,"cities",len(cities),flush=True)
