@@ -30,6 +30,20 @@ def parse(body,url):
             if not re.fullmatch(r"\d+",listing_id):continue
             if not(name and address and link and rent is not None and fee is not None and 0<rent and rent+fee<=100000 and a and 35<=float(a[0])<=60 and layout in ("2K","2DK","2LDK")):continue
             yield [listing_id,name,address,rent,fee,float(a[0]),layout,built,None,access,urljoin(url,link)]
+def verify_structure(row,rp):
+    url=row[10]
+    if not rp.can_fetch(AGENT,url):return row
+    time.sleep(5)
+    soup=BeautifulSoup(get(url),"html.parser")
+    fields={}
+    for tag in soup.select("th,dt"):
+        label=tag.get_text(" ",strip=True)
+        sibling=tag.find_next_sibling()
+        if sibling and label in ("構造","築年月","建物種別"):fields[label]=sibling.get_text(" ",strip=True)
+    row[8]=fields.get("構造")
+    if fields.get("築年月"):row[7]=fields["築年月"]
+    return row
+
 def main():
     rp=urllib.robotparser.RobotFileParser();rp.parse(get(BASE+"/robots.txt").splitlines())
     rows=[];seen=set();deadline=time.monotonic()+1800;queues=[];visited=set();failed=[]
