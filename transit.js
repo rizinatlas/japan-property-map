@@ -5,6 +5,7 @@ export async function transit(env){
  await db.prepare("CREATE TABLE IF NOT EXISTS transit_retry_id(property_id INTEGER PRIMARY KEY,retry_after INTEGER)").run();
  const cols=(await db.prepare("PRAGMA table_info(properties)").all()).results;
  for(const name of ['transfers','access_min','total_min'])if(!cols.some(c=>c.name===name)){try{await db.prepare('ALTER TABLE properties ADD COLUMN '+name+' INTEGER').run()}catch(e){if(!String(e).includes('duplicate column'))throw e}}
+ await db.batch([db.prepare("DELETE FROM transit_retry_id WHERE property_id IN (SELECT id FROM properties WHERE train_min>180 OR train_min<=0)"),db.prepare("UPDATE properties SET train_min=NULL,transfers=NULL,total_min=NULL WHERE train_min>180 OR train_min<=0"),db.prepare("DELETE FROM station_routes_id WHERE minutes>180 OR minutes<=0")]);
  const rows=(await db.prepare("SELECT p.id,p.address,p.station,o.raw FROM properties p JOIN observations o ON o.property_id=p.id WHERE (p.train_min IS NULL OR p.transfers IS NULL) AND NOT EXISTS (SELECT 1 FROM transit_retry_id t WHERE t.property_id=p.id AND t.retry_after>unixepoch()*1000) AND o.week=(SELECT MAX(week) FROM observations WHERE property_id=p.id) ORDER BY p.id LIMIT 20").all()).results;
  let saved=0;const errors=[];
  for(const r of rows){
@@ -15,7 +16,7 @@ export async function transit(env){
  const station=(m?.[2]||r.station||'').replace(/駅$/,'');if(!station||!r.address)continue;
  const locality=r.address.match(/^.*?[都道府県].*?[市区町村]/)?.[0];if(!locality)continue;
  const stationKey=(m?.[1]||'')+' '+station+'駅';
- let cached=await db.prepare("SELECT * FROM station_routes_id WHERE station_key=? AND updated>?").bind(stationKey,Date.now()-7*86400000).first();
+ let cached=await db.prepare("SELECT * FROM station_routes_id WHERE station_key=? AND updated>? AND minutes BETWEEN 1 AND 180").bind(stationKey,Date.now()-7*86400000).first();
  if(!cached){
  try{
  const norm=s=>String(s||'').normalize('NFKC').replace(/\s/g,'').replace(/駅$/,'');
@@ -30,7 +31,7 @@ export async function transit(env){
  const target=new URL('https://api.transit.ls8h.com/api/v1/plan');target.searchParams.set('from',hit.id);target.searchParams.set('to',dest.id);target.searchParams.set('time','08:00');target.searchParams.set('allowModes','rail');target.searchParams.set('maxTransfers','2');target.searchParams.set('numItineraries','6');
  const res=await fetch(target);const d=await res.json();
  if(!res.ok){errors.push({id:r.id,status:res.status});if([403,429].includes(res.status))break;continue}
- const journeys=(d.journeys||[]).filter(j=>Number.isFinite(j.durationSecs)&&j.durationSecs>0&&Number.isInteger(j.transferCount)&&j.transferCount<=2&&j.legs?.some(l=>l.kind==='transit')&&j.legs.filter(l=>l.kind==='transit').every(l=>l.mode==='rail'&&!/新幹線|shinkansen|bullet train/i.test(l.routeName||'')));
+ const journeys=(d.journeys||[]).filter(j=>Number.isFinite(j.durationSecs)&&j.durationSecs>0&&j.durationSecs<=10800&&Number.isInteger(j.transferCount)&&j.transferCount<=2&&j.legs?.some(l=>l.kind==='transit')&&j.legs.filter(l=>l.kind==='transit').every(l=>l.mode==='rail'&&!/新幹線|shinkansen|bullet train/i.test(l.routeName||'')));
  journeys.sort((a,b)=>a.durationSecs-b.durationSecs);
  const best=journeys[0];if(!best){errors.push({id:r.id,reason:'no qualifying rail journey',station:stationKey});continue}
  const minutes=Math.ceil(best.durationSecs/60),transfers=best.transferCount;
