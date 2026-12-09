@@ -9,6 +9,7 @@ jobs:
     timeout-minutes: 50
     steps:
       - uses: actions/checkout@v5
+      - run: pip install beautifulsoup4
       - run: python -u scripts/nifty_rental_collect.py
       - name: Import rental candidates
         env:
