@@ -4,16 +4,16 @@ export async function rentalList(env){await rentalInit(env.DB);await env.DB.prep
 const regions=['tokyo','saitama','kanagawa','chiba','ibaraki','gunma','tochigi','yamanashi'];
 export async function rentalProbe(env,region){
  if(!regions.includes(region))throw Error('invalid region');
- const url='https://suumo.jp/chintai/'+region+'/';
+ const slug=region==='gunma'?'gumma':region; const url='https://suumo.jp/chintai/'+slug+'/';
  const cooldown=await rentalCooldown(env.DB,url);if(cooldown)return cooldown;
  const res=await fetch(url);if(!res.ok){await rentalBackoff(env.DB,url,res);return {http:res.status,links:[],saved:0,retryAfter:res.headers.get('Retry-After'),reason:'source unavailable; no listings inferred'}};
  const html=await res.text();const links=new Set();
- for(const m of html.matchAll(/href=["']([^"']+)["']/g)){try{const u=new URL(m[1],url);if(u.origin==='https://suumo.jp'&&new RegExp('^/chintai/'+region+'/sc_[a-z0-9_]+/$').test(u.pathname)&&!u.search)links.add(u.href)}catch{}}
+ for(const m of html.matchAll(/href=["']([^"']+)["']/g)){try{const u=new URL(m[1],url);if(u.origin==='https://suumo.jp'&&new RegExp('^/chintai/'+slug+'/sc_[a-z0-9_]+/$').test(u.pathname)&&!u.search)links.add(u.href)}catch{}}
  return {http:res.status,links:[...links],saved:0};
 }
 export function rentalYen(v){const s=String(v||'').normalize('NFKC').replace(/[,\s]/g,'');if(s==='なし'||s==='0円')return 0;const m=s.match(/^(\d+(?:\.\d+)?)(万円|円)$/);return m?Math.round(Number(m[1])*(m[2]==='万円'?10000:1)):null}
 export async function rentalCity(env,url){
- const u=new URL(url);if(u.origin!=='https://suumo.jp'||!/^\/chintai\/(tokyo|saitama|kanagawa|chiba|ibaraki|gunma|tochigi|yamanashi)\/sc_[a-z0-9_]+\/$/.test(u.pathname)||u.search)throw Error('invalid city');
+ const u=new URL(url);if(u.origin!=='https://suumo.jp'||!/^\/chintai\/(tokyo|saitama|kanagawa|chiba|ibaraki|gumma|tochigi|yamanashi)\/sc_[a-z0-9_]+\/$/.test(u.pathname)||u.search)throw Error('invalid city');
  const cooldown=await rentalCooldown(env.DB,u.href);if(cooldown)return cooldown;
  const res=await fetch(u);if(!res.ok){await rentalBackoff(env.DB,u.href,res);return {http:res.status,saved:0,retryAfter:res.headers.get('Retry-After')}};
  const cards=[];let card=null,room=null;const capture=(selector,key,isRoom=false)=>({element(e){const obj=isRoom?room:card;if(!obj)return;obj[key]='';e.onEndTag(()=>obj[key]=String(obj[key]||'').trim());},text(t){const obj=isRoom?room:card;if(obj)obj[key]=(obj[key]||'')+t.text}});
