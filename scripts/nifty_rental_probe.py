@@ -1,56 +1,38 @@
-import urllib.request, urllib.error, urllib.robotparser, re
-from urllib.parse import urljoin,urlparse
+import urllib.request,urllib.error,urllib.robotparser,re,time
+from urllib.parse import urljoin
 from html.parser import HTMLParser
 BASE="https://myhome.nifty.com"
 AGENT="JapanPropertyMapResearch/0.1"
 def get(url):
     with urllib.request.urlopen(urllib.request.Request(url,headers={"User-Agent":AGENT}),timeout=25) as r:
-        return r.status,r.url,r.read(2000000).decode("utf-8",errors="replace")
-try:
-    status,_,robots=get(BASE+"/robots.txt")
-except Exception as e:
-    print("robots unavailable:",e);raise SystemExit(1)
-rp=urllib.robotparser.RobotFileParser();rp.parse(robots.splitlines())
-class Links(HTMLParser):
-    def __init__(self): super().__init__();self.links=[]
-    def handle_starttag(self,tag,attrs):
-        if tag=="a":
-            href=dict(attrs).get("href")
-            if href:self.links.append(href)
-targets=[BASE+"/chuko-mansion/sc_price-1000-less-buc/tokyo/search/",BASE+"/rent/ct_mansion/tokyo/search/",BASE+"/rent/tokyo/"]
-for url in targets:
-    if not rp.can_fetch(AGENT,url):print("disallowed",url);continue
-    try:
-        status,final,body=get(url)
+        return r.read(4000000).decode("utf-8",errors="replace")
+rp=urllib.robotparser.RobotFileParser()
+rp.parse(get(BASE+"/robots.txt").splitlines())
+url=BASE+"/rent/ct_mansion/tokyo/search/"
+if not rp.can_fetch(AGENT,url):raise SystemExit("listing disallowed")
+body=get(url)
+links=list(dict.fromkeys(re.findall(r"/rent/tokyo/[a-z0-9_]+/detail_[a-f0-9]+/",body)))
+print("detail links",len(links))
+class Visible(HTMLParser):
+    def __init__(self):super().__init__();self.parts=[];self.hidden=0
+    def handle_starttag(self,t,a):
+        if t in ("script","style"):self.hidden+=1
+    def handle_endtag(self,t):
+        if t in ("script","style"):self.hidden=max(0,self.hidden-1)
+    def handle_data(self,d):
+        if not self.hidden and d.strip():self.parts.append(d.strip())
+for path in links[:3]:
+    url=urljoin(BASE,path)
+    print("detail policy",url,rp.can_fetch(AGENT,url),flush=True)
+    if not rp.can_fetch(AGENT,url):continue
+    time.sleep(5)
+    try:doc=get(url)
     except urllib.error.HTTPError as e:
-        print("HTTP",e.code,url)
-        if e.code in (403,429,503,530):break
-        continue
-    except Exception as e:print("error",url,e);continue
-    print("HTTP",status,"URL",final,"length",len(body))
-    print("fields",sorted(set(re.findall(r'"(mh_[A-Za-z0-9_]+)"\s*:',body)))[:100])
-    parser=Links();parser.feed(body)
-    links=sorted(set(urljoin(final,h) for h in parser.links if "/rent/" in h or "/chuko-mansion/" in h))
-    print("links",links[:30])
-    print("labels",{k:body.count(k) for k in ["賃料","管理費","共益費","敷金","礼金","専有面積","販売価格"]})
-    import time;time.sleep(5)
-
-    if "/rent/ct_mansion/" in final:
-        from collections import Counter
-        rentlinks=[urljoin(final,h) for h in parser.links if urlparse(urljoin(final,h)).netloc=="myhome.nifty.com" and "/rent/" in urlparse(urljoin(final,h)).path]
-        print("rental detail candidates",list(dict.fromkeys(h for h in rentlinks if re.search(r"detail|bukken|[a-f0-9]{24,}",h,re.I)))[:30])
-        print("rental path patterns",Counter(re.sub(r"[a-f0-9]{16,}","ID",urlparse(h).path) for h in rentlinks).most_common(20))
-        for label in ["賃料","管理費","専有面積","間取り"]:
-            matches=list(re.finditer(label,body))
-            for m in matches[1:3]:print("HTML",label,body[max(0,m.start()-180):m.end()+350])
-        candidates=list(dict.fromkeys(h for h in rentlinks if re.search(r"detail|bukken|[a-f0-9]{24,}",urlparse(h).path,re.I)))
-        for detail in candidates[:2]:
-            if not rp.can_fetch(AGENT,detail):continue
-            time.sleep(5)
-            try: status,actual,doc=get(detail)
-            except urllib.error.HTTPError as e:
-                print("detail HTTP",e.code);break
-            print("detail",status,actual)
-            print("structured fields",re.findall(r'"((?:mh_|rent_|property_)[A-Za-z0-9_]+)"\s*:\s*("(?:\\.|[^"\\])*"|[0-9.]+|null)',doc)[:80])
-            for label in ["賃料","管理費","共益費","敷金","礼金","専有面積","間取り","建物構造","築年月","交通"]:
-                for m in list(re.finditer(label,doc))[:2]:print("detail HTML",label,doc[max(0,m.start()-100):m.end()+300])
+        print("detail HTTP",e.code);break
+    print("detail bytes",len(doc))
+    v=Visible();v.feed(doc)
+    for i,s in enumerate(v.parts):
+        if s.rstrip("：:") in ("賃料","管理費","管理費等","共益費","敷金","礼金","専有面積","間取り","建物構造","構造","築年月","交通","所在地","物件名"):
+            print("LABEL",repr(v.parts[max(0,i-1):i+5]))
+    print("structured keys",sorted(set(re.findall(r'"([A-Za-z_][A-Za-z0-9_]*(?:price|rent|fee|area|layout|traffic|building)[A-Za-z0-9_]*)"\s*:',doc,re.I)))[:100])
+    print("title",re.findall(r"<title[^>]*>(.*?)</title>",doc,re.S)[:1])
