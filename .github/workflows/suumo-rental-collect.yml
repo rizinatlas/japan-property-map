@@ -16,10 +16,16 @@ jobs:
       - uses: actions/checkout@v5
       - run: pip install beautifulsoup4
       - run: python -u scripts/suumo_rental_collect.py
+        env:
+          CLOUDFLARE_D1_TOKEN: ${{ secrets.CLOUDFLARE_D1_TOKEN }}
       - name: Import rental candidates
         env:
           CLOUDFLARE_D1_TOKEN: ${{ secrets.CLOUDFLARE_D1_TOKEN }}
         run: python scripts/rental_d1_import.py
+      - name: Save crawl progress
+        env:
+          CLOUDFLARE_D1_TOKEN: ${{ secrets.CLOUDFLARE_D1_TOKEN }}
+        run: python scripts/suumo_rental_progress.py
       - name: Verify rental structures
         env:
           CLOUDFLARE_D1_TOKEN: ${{ secrets.CLOUDFLARE_D1_TOKEN }}
