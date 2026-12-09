@@ -11,8 +11,8 @@ export async function transit(env){
  await db.prepare('INSERT OR REPLACE INTO transit_retry VALUES (?,?)').bind(r.id,Date.now()+86400000).run();
  let raw;try{raw=JSON.parse(r.raw)}catch{continue}
  const access=String(raw.access||raw.fields?.mh_d_traffic_text||'').normalize('NFKC');
- const m=access.match(/^(.*?)\s*[「『]?([^「『」』\s]+)[」』]?駅/);
- const station=m?.[2]||r.station;if(!station||!r.address)continue;
+ const m=access.match(/^(.*?)\s*[「『]([^」』]+)[」』](?:駅)?/)||access.match(/^(.*?)\s+([^\s]+)駅/)||access.match(/^()([^\s]+)駅/);
+ const station=(m?.[2]||r.station||'').replace(/駅$/,'');if(!station||!r.address)continue;
  const locality=r.address.match(/^.*?[都道府県].*?[市区町村]/)?.[0];if(!locality)continue;
  const stationKey=locality+' '+(m?.[1]||'')+' '+station+'駅';
  let cached=await db.prepare("SELECT * FROM station_routes_jp WHERE station_key=? AND updated>?").bind(stationKey,Date.now()-7*86400000).first();
