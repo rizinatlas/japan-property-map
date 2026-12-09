@@ -74,15 +74,23 @@ def prefilter(body,region):
 def main():
     rp=urllib.robotparser.RobotFileParser();rp.parse(get(BASE+"/robots.txt").splitlines())
     rows=[];seen=set();deadline=time.monotonic()+2400
-    for page in range(1,4):
+    exhausted=set()
+    for page in range(1,21):
       for region in REGIONS:
-        if time.monotonic()>deadline:return rows
+        if region in exhausted:continue
+        if time.monotonic()>deadline:
+            print('Time limit reached; coverage partial',flush=True);return rows
         url=BASE+"/rent/ct_mansion/"+region+"/search/"+(str(page)+"/" if page>1 else "")
         if not rp.can_fetch(AGENT,url):continue
+        time.sleep(5)
         try:body=get(url)
         except urllib.error.HTTPError as e:
-            print("listing HTTP",e.code);return rows
+            print('listing HTTP',e.code,region,page,flush=True)
+            if e.code==404 and page>1:exhausted.add(region);continue
+            return rows
         links=list(dict.fromkeys(re.findall(r"/rent/"+region+r"/[a-z0-9_]+/detail_[a-f0-9]+/",body)))
+        if not links:
+            print('No internal detail links; coverage unverified',region,page,flush=True)
         excluded=prefilter(body,region)
         print(region,page,"links",len(links),"prefilter excluded",len(excluded),flush=True)
         for path in links:
@@ -95,6 +103,7 @@ def main():
             except urllib.error.HTTPError as e:
                 print("detail HTTP",e.code);return rows
             if r:rows.append(r);print("candidate",r[:8],flush=True)
+    print('Page scan ended; full coverage not established',flush=True)
     return rows
 if __name__=="__main__":
     rows=main()
