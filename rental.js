@@ -1,0 +1,2 @@
+export async function rentalInit(db){await db.prepare("CREATE TABLE IF NOT EXISTS rental_observations(day TEXT,source TEXT,listing_id TEXT,name TEXT,address TEXT,rent INTEGER,management INTEGER,area REAL,layout TEXT,built TEXT,structure TEXT,access TEXT,url TEXT,PRIMARY KEY(day,source,listing_id))").run()}
+export async function rentalList(env){await rentalInit(env.DB);return (await env.DB.prepare("SELECT * FROM rental_observations WHERE day=(SELECT MAX(day) FROM rental_observations) AND rent+management<=100000 ORDER BY rent+management").all()).results}
