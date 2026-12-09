@@ -1,0 +1,28 @@
+export async function rentalEnrich(env){
+ const db=env.DB;
+ await db.prepare("CREATE TABLE IF NOT EXISTS rental_metadata(id INTEGER PRIMARY KEY AUTOINCREMENT,source TEXT,listing_id TEXT,station TEXT,train_min INTEGER,access_min INTEGER,transfers INTEGER,total_min INTEGER,retry_after INTEGER DEFAULT 0,UNIQUE(source,listing_id))").run();
+ await db.prepare("INSERT OR IGNORE INTO rental_metadata(source,listing_id) SELECT DISTINCT source,listing_id FROM rental_observations").run();
+ const rows=(await db.prepare("SELECT m.id,o.access FROM rental_metadata m JOIN rental_observations o ON o.source=m.source AND o.listing_id=m.listing_id WHERE m.train_min IS NULL AND m.retry_after<=? AND o.day=(SELECT MAX(day) FROM rental_observations WHERE source=m.source AND listing_id=m.listing_id) ORDER BY m.id LIMIT 3").bind(Date.now()).all()).results;
+ let saved=0;
+ for(const r of rows){
+ await db.prepare("UPDATE rental_metadata SET retry_after=? WHERE id=?").bind(Date.now()+86400000,r.id).run();
+ const access=String(r.access||'').normalize('NFKC');
+ const m=access.match(/^(.+?)\/(.+?)駅?\s*(?:徒歩|歩)\s*(\d+)分/)||access.match(/^(.+?)\s*[「『]([^」』]+)[」』]\s*(?:徒歩|歩)\s*(\d+)分/);
+ const n=access.match(/^([^\s]+)駅\s*(?:徒歩|歩)\s*(\d+)分\s*\(\s*([^()]+)\s*\)/);
+ const station=(m?.[2]||n?.[1]||'').replace(/駅$/,'');const line=(m?.[1]||n?.[3]||'').trim();const walk=Number(m?.[3]||n?.[2]);if(!station||!line||!Number.isFinite(walk))continue;
+ const norm=s=>String(s||'').normalize('NFKC').replace(/\s/g,'').replace(/駅$/,'');
+ try{
+ const suggest=async name=>{const u=new URL('https://api.transit.ls8h.com/api/v1/locations/suggest');u.searchParams.set('q',name);u.searchParams.set('limit','30');const res=await fetch(u);if(!res.ok)throw Error('suggest HTTP '+res.status);return (await res.json()).stations.filter(s=>norm(s.name)===norm(name)&&s.kind!=='stop')};
+ const candidates=await suggest(station);let hit;const ln=norm(line).replace(/^JR/,'').replace(/線$/,'');
+ for(const s of candidates.slice(0,5)){const res=await fetch('https://api.transit.ls8h.com/api/v1/stations/'+encodeURIComponent(s.id));if(!res.ok)continue;const d=await res.json();if(d.routes?.some(r=>r.mode==='rail'&&ln&&norm(r.name).includes(ln))){hit=d;break}}
+ if(!hit)continue;
+ const destinations=await suggest('新宿');const dest=destinations.find(s=>/JR|jreast/i.test(s.feedName+' '+s.feedId)&&Math.abs(s.lat-35.69)<.02&&Math.abs(s.lon-139.70)<.02);if(!dest)continue;
+ const target=new URL('https://api.transit.ls8h.com/api/v1/plan');for(const [k,v] of Object.entries({from:hit.id,to:dest.id,time:'08:00',allowModes:'rail',maxTransfers:'2',numItineraries:'6'}))target.searchParams.set(k,v);
+ const res=await fetch(target);if(!res.ok){if([403,429].includes(res.status))break;continue}const d=await res.json();
+ const journeys=(d.journeys||[]).filter(j=>Number.isFinite(j.durationSecs)&&j.durationSecs>0&&j.durationSecs<=10800&&Number.isInteger(j.transferCount)&&j.transferCount<=2&&j.legs?.some(l=>l.kind==='transit')&&j.legs.filter(l=>l.kind==='transit').every(l=>l.mode==='rail'&&!/新幹線|shinkansen|bullet train/i.test(l.routeName||''))).sort((a,b)=>a.durationSecs-b.durationSecs);
+ if(!journeys.length)continue;const minutes=Math.ceil(journeys[0].durationSecs/60);
+ await db.prepare("UPDATE rental_metadata SET station=?,train_min=?,access_min=?,transfers=?,total_min=? WHERE id=?").bind(station,minutes,walk,journeys[0].transferCount,walk+minutes,r.id).run();saved++;
+ }catch(e){if(/HTTP (403|429)/.test(String(e)))break}
+ }
+ return {saved,attempted:rows.length}
+}
