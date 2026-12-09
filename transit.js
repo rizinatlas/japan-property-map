@@ -1,6 +1,7 @@
 export async function transit(env){
 
  const db=env.DB;
+ await db.prepare("CREATE TABLE IF NOT EXISTS rental_route_cache(station_id TEXT PRIMARY KEY,minutes INTEGER,transfers INTEGER,updated INTEGER)").run();
  await db.prepare("CREATE TABLE IF NOT EXISTS station_routes_id(station_key TEXT PRIMARY KEY,lat REAL,lng REAL,minutes INTEGER,transfers INTEGER,updated INTEGER)").run();
  await db.prepare("CREATE TABLE IF NOT EXISTS transit_retry_id(property_id INTEGER PRIMARY KEY,retry_after INTEGER)").run();
  const cols=(await db.prepare("PRAGMA table_info(properties)").all()).results;
@@ -28,6 +29,8 @@ export async function transit(env){
  for(const s of candidates.slice(0,8)){const res=await fetch('https://api.transit.ls8h.com/api/v1/stations/'+encodeURIComponent(s.id));if(!res.ok)continue;const d=await res.json();if(d.routes?.some(r=>r.mode==='rail'&&line&&norm(r.name).includes(line))){hit=d;break}}
  if(!hit){errors.push({id:r.id,reason:'station or line not verified',station:stationKey});continue}
  const {lat,lon:lng}=hit;
+ const shared=await db.prepare("SELECT minutes,transfers FROM rental_route_cache WHERE station_id=? AND updated>? AND minutes BETWEEN 1 AND 180 AND transfers BETWEEN 0 AND 2").bind(hit.id,Date.now()-7*86400000).first();
+ if(shared){cached={lat,lng,...shared};}else{
  const destinations=await suggest('新宿');const dest=destinations.find(s=>/JR|jreast/i.test(s.feedName+' '+s.feedId)&&Math.abs(s.lat-35.69)<.02&&Math.abs(s.lon-139.70)<.02);
  if(!dest){errors.push({id:r.id,reason:'Shinjuku ID not verified'});continue}
  const target=new URL('https://api.transit.ls8h.com/api/v1/plan');target.searchParams.set('from',hit.id);target.searchParams.set('to',dest.id);target.searchParams.set('time','08:00');target.searchParams.set('allowModes','rail');target.searchParams.set('maxTransfers','2');target.searchParams.set('numItineraries','6');
@@ -37,9 +40,10 @@ export async function transit(env){
  journeys.sort((a,b)=>a.durationSecs-b.durationSecs);
  const best=journeys[0];if(!best){errors.push({id:r.id,reason:'no qualifying rail journey',station:stationKey});continue}
  const minutes=Math.ceil(best.durationSecs/60),transfers=best.transferCount;
- cached={lat,lng,minutes,transfers};await db.prepare("INSERT OR REPLACE INTO station_routes_id VALUES (?,?,?,?,?,?)").bind(stationKey,lat,lng,minutes,transfers,Date.now()).run();
+ await db.prepare("INSERT OR REPLACE INTO rental_route_cache VALUES (?,?,?,?)").bind(hit.id,minutes,transfers,Date.now()).run();
+ cached={lat,lng,minutes,transfers};await db.prepare("INSERT OR REPLACE INTO station_routes_id VALUES (?,?,?,?,?,?)").bind(stationKey,lat,lng,minutes,transfers,Date.now()).run();}
  }catch(e){errors.push({id:r.id,reason:'lookup failed'});continue}}
- const walk=access.match(/徒歩\s*(\d+)\s*分/),bus=access.match(/バス\s*(\d+)\s*分/);
+ const walk=access.match(/(?:徒歩|歩)\s*(\d+)\s*分/),bus=access.match(/バス\s*(\d+)\s*分/);
  const accessMin=walk||bus?Number(walk?.[1]||0)+Number(bus?.[1]||0):null;
  await db.prepare("UPDATE properties SET station=?,station_lat=?,station_lng=?,train_min=?,transfers=?,access_min=?,total_min=? WHERE id=?").bind(station,cached.lat,cached.lng,cached.minutes,cached.transfers,accessMin,accessMin===null?null:accessMin+cached.minutes,r.id).run();await db.prepare('DELETE FROM transit_priority WHERE property_id=?').bind(r.id).run();saved++;
  if(saved>=3)break;
