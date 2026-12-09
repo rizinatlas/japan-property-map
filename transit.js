@@ -5,8 +5,10 @@ export async function transit(env){
  await db.prepare("CREATE TABLE IF NOT EXISTS transit_retry_id(property_id INTEGER PRIMARY KEY,retry_after INTEGER)").run();
  const cols=(await db.prepare("PRAGMA table_info(properties)").all()).results;
  for(const name of ['transfers','access_min','total_min'])if(!cols.some(c=>c.name===name)){try{await db.prepare('ALTER TABLE properties ADD COLUMN '+name+' INTEGER').run()}catch(e){if(!String(e).includes('duplicate column'))throw e}}
+ await db.prepare("CREATE TABLE IF NOT EXISTS transit_priority(property_id INTEGER PRIMARY KEY)").run();
+ await db.prepare("INSERT OR IGNORE INTO transit_priority SELECT id FROM properties WHERE train_min>180 OR train_min<=0").run();
  await db.batch([db.prepare("DELETE FROM transit_retry_id WHERE property_id IN (SELECT id FROM properties WHERE train_min>180 OR train_min<=0)"),db.prepare("UPDATE properties SET train_min=NULL,transfers=NULL,total_min=NULL WHERE train_min>180 OR train_min<=0"),db.prepare("DELETE FROM station_routes_id WHERE minutes>180 OR minutes<=0")]);
- const rows=(await db.prepare("SELECT p.id,p.address,p.station,o.raw FROM properties p JOIN observations o ON o.property_id=p.id WHERE (p.train_min IS NULL OR p.transfers IS NULL) AND NOT EXISTS (SELECT 1 FROM transit_retry_id t WHERE t.property_id=p.id AND t.retry_after>unixepoch()*1000) AND o.week=(SELECT MAX(week) FROM observations WHERE property_id=p.id) ORDER BY p.id LIMIT 20").all()).results;
+ const rows=(await db.prepare("SELECT p.id,p.address,p.station,o.raw FROM properties p JOIN observations o ON o.property_id=p.id WHERE (p.train_min IS NULL OR p.transfers IS NULL) AND NOT EXISTS (SELECT 1 FROM transit_retry_id t WHERE t.property_id=p.id AND t.retry_after>unixepoch()*1000) AND o.week=(SELECT MAX(week) FROM observations WHERE property_id=p.id) ORDER BY CASE WHEN EXISTS (SELECT 1 FROM transit_priority q WHERE q.property_id=p.id) THEN 0 ELSE 1 END,p.id LIMIT 20").all()).results;
  let saved=0;const errors=[];
  for(const r of rows){
  await db.prepare('INSERT OR REPLACE INTO transit_retry_id VALUES (?,?)').bind(r.id,Date.now()+86400000).run();
@@ -39,7 +41,7 @@ export async function transit(env){
  }catch(e){errors.push({id:r.id,reason:'lookup failed'});continue}}
  const walk=access.match(/徒歩\s*(\d+)\s*分/),bus=access.match(/バス\s*(\d+)\s*分/);
  const accessMin=walk||bus?Number(walk?.[1]||0)+Number(bus?.[1]||0):null;
- await db.prepare("UPDATE properties SET station=?,station_lat=?,station_lng=?,train_min=?,transfers=?,access_min=?,total_min=? WHERE id=?").bind(station,cached.lat,cached.lng,cached.minutes,cached.transfers,accessMin,accessMin===null?null:accessMin+cached.minutes,r.id).run();saved++;
+ await db.prepare("UPDATE properties SET station=?,station_lat=?,station_lng=?,train_min=?,transfers=?,access_min=?,total_min=? WHERE id=?").bind(station,cached.lat,cached.lng,cached.minutes,cached.transfers,accessMin,accessMin===null?null:accessMin+cached.minutes,r.id).run();await db.prepare('DELETE FROM transit_priority WHERE property_id=?').bind(r.id).run();saved++;
  if(saved>=3)break;
  }
  return {saved,errors,attempted:rows.length};
