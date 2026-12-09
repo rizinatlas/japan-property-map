@@ -4,7 +4,7 @@ from urllib.parse import urljoin,urlparse,parse_qs
 from collections import deque
 BASE="https://suumo.jp"
 AGENT="JapanPropertyMapResearch/0.1"
-REGIONS="tokyo saitama kanagawa chiba ibaraki gunma tochigi yamanashi".split()
+REGIONS="tokyo saitama kanagawa chiba ibaraki gumma tochigi yamanashi".split()
 def get(url):
     with urllib.request.urlopen(urllib.request.Request(url,headers={"User-Agent":AGENT}),timeout=25) as r:
         return r.read(4000000).decode("utf-8",errors="replace")
