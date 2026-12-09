@@ -54,21 +54,20 @@ def prefilter(body,region):
         path=a.get("href","").split("?")[0]
         if not pattern.fullmatch(path):continue
         row=a.find_parent("tbody")
-        if region=='tokyo' and len(decisions)<2 and path not in decisions:
-            print('PREFILTER SAMPLE',path,'ancestors',[(p.name,p.get('class')) for p in list(a.parents)[:6]],flush=True)
-            if row:print('PREFILTER CELLS',[[x.get_text(' ',strip=True) for x in tr.find_all('td',recursive=False)] for tr in row.find_all('tr')],flush=True)
         decision=None
         if row and len({x.get("href","").split("?")[0] for x in row.select("a[href]") if pattern.fullmatch(x.get("href","").split("?")[0])})==1:
             tr=row.find("tr")
             cells=tr.find_all("td",recursive=False) if tr else []
             if len(cells)>=6:
-                texts=[unicodedata.normalize("NFKC",x.get_text(" ",strip=True)) for x in cells]
-                la=re.fullmatch(r"(1R|[1-9](?:SLDK|SDK|LDK|DK|K|R))\s+([\d.]+)\s*m2",texts[3])
-                price=re.fullmatch(r"(\d+(?:\.\d+)?万円)\s+(\d[\d,]*円|無|なし|-)",texts[4])
-                if la and price:
-                    rent=yen(price[1]);fee=yen(price[2])
-                    if rent is not None:
-                        decision=not (la[1] not in ("2K","2DK","2LDK") or not 35<=float(la[2])<=60 or rent>100000 or (fee is not None and rent+fee>100000))
+                area_parts=cells[3].find_all("p",recursive=False)
+                price_cell=tr.select_one("td.bukken-info-rent")
+                price_parts=price_cell.find_all("p",recursive=False) if price_cell else []
+                def clean(x):return re.sub(r"\s+","",unicodedata.normalize("NFKC",x.get_text(" ",strip=True)))
+                if len(area_parts)==2 and len(price_parts)==2:
+                    layout=clean(area_parts[0]);area=re.fullmatch(r"([\d.]+)m2",clean(area_parts[1]))
+                    rent=yen(clean(price_parts[0]));fee_text=clean(price_parts[1]);fee=0 if fee_text=="不要" else yen(fee_text)
+                    if area and rent is not None and re.fullmatch(r"[1-9](?:SLDK|SDK|LDK|DK|K|R)",layout):
+                        decision=not (layout not in ("2K","2DK","2LDK") or not 35<=float(area[1])<=60 or rent>100000 or (fee is not None and rent+fee>100000))
         decisions.setdefault(path,[]).append(decision)
     return {path for path,ds in decisions.items() if ds and all(d is False for d in ds)}
 
