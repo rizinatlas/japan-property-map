@@ -54,6 +54,9 @@ def prefilter(body,region):
         path=a.get("href","").split("?")[0]
         if not pattern.fullmatch(path):continue
         row=a.find_parent("tbody")
+        if region=='tokyo' and len(decisions)<2 and path not in decisions:
+            print('PREFILTER SAMPLE',path,'ancestors',[(p.name,p.get('class')) for p in list(a.parents)[:6]],flush=True)
+            if row:print('PREFILTER CELLS',[[x.get_text(' ',strip=True) for x in tr.find_all('td',recursive=False)] for tr in row.find_all('tr')],flush=True)
         decision=None
         if row and len({x.get("href","").split("?")[0] for x in row.select("a[href]") if pattern.fullmatch(x.get("href","").split("?")[0])})==1:
             tr=row.find("tr")
