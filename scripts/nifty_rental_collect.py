@@ -1,0 +1,75 @@
+import urllib.request,urllib.error,urllib.robotparser,re,time,json,os,datetime,unicodedata
+from urllib.parse import urljoin
+from html.parser import HTMLParser
+BASE="https://myhome.nifty.com"
+AGENT="JapanPropertyMapResearch/0.1"
+REGIONS="tokyo saitama kanagawa chiba ibaraki gunma tochigi yamanashi".split()
+def get(url):
+    with urllib.request.urlopen(urllib.request.Request(url,headers={"User-Agent":AGENT}),timeout=25) as r:
+        return r.read(4000000).decode("utf-8",errors="replace")
+class Visible(HTMLParser):
+    def __init__(self):super().__init__();self.parts=[];self.hidden=0
+    def handle_starttag(self,t,a):
+        if t in ("script","style"):self.hidden+=1
+    def handle_endtag(self,t):
+        if t in ("script","style"):self.hidden=max(0,self.hidden-1)
+    def handle_data(self,d):
+        if not self.hidden and d.strip():self.parts.append(unicodedata.normalize("NFKC",d.strip()))
+def yen(s):
+    s=s.replace(",","").strip()
+    if s in ("無","なし","0円"):return 0
+    m=re.fullmatch(r"(\d+(?:\.\d+)?)(万円|円)",s)
+    return round(float(m[1])*(10000 if m[2]=="万円" else 1)) if m else None
+def extract(doc,url):
+    v=Visible();v.feed(doc);p=v.parts
+    def after(k):
+        return next((p[i+1] for i,x in enumerate(p[:-1]) if x==k),"")
+    for i,x in enumerate(p[:-5]):
+        if x!="賃料":continue
+        rent=yen(p[i+1]);fee=yen(re.sub(r"^\+\s*管理費等\s*","",p[i+2]))
+        if rent is None or fee is None or rent<=0 or rent+fee>100000 or p[i+3]!="間取り":continue
+        layout=p[i+4];a=re.search(r"専有面積\s*[:：]\s*([\d.]+)",p[i+5])
+        if not a or layout not in ("2K","2DK","2LDK") or not 35<=float(a[1])<=60:continue
+        structure=after("建物構造");built=after("築年月")
+        if not re.match(r"^(RC|SRC)\b",structure):continue
+        date=re.search(r"(\d{4})年(\d{1,2})月",built)
+        if not date or int(date[1])*12+int(date[2])<1981*12+6:continue
+        try:
+            j=p.index("所在地");k=p.index("交通",j+1);address="".join(p[j+1:k]);access=" ".join(p[k+1:p.index("築年月",k+1)])
+        except ValueError:continue
+        if not address or not access:continue
+        name=""
+        m=re.search(r'"mh_d_propertyBuildingName"\s*:\s*("(?:\\.|[^"\\])*")',doc)
+        if m:
+            try:name=json.loads(m[1]) or ""
+            except ValueError:pass
+        if not name:name=address+" "+layout
+        return [url.rstrip("/").split("detail_")[-1],name,address,rent,fee,float(a[1]),layout,built,structure,access,url]
+def main():
+    rp=urllib.robotparser.RobotFileParser();rp.parse(get(BASE+"/robots.txt").splitlines())
+    rows=[];seen=set();deadline=time.monotonic()+2400
+    for page in range(1,4):
+      for region in REGIONS:
+        if time.monotonic()>deadline:return rows
+        url=BASE+"/rent/ct_mansion/"+region+"/search/"+(str(page)+"/" if page>1 else "")
+        if not rp.can_fetch(AGENT,url):continue
+        try:body=get(url)
+        except urllib.error.HTTPError as e:
+            print("listing HTTP",e.code);return rows
+        links=list(dict.fromkeys(re.findall(r"/rent/"+region+r"/[a-z0-9_]+/detail_[a-f0-9]+/",body)))
+        print(region,page,"links",len(links),flush=True)
+        for path in links:
+            if time.monotonic()>deadline:return rows
+            u=urljoin(BASE,path)
+            if u in seen or not rp.can_fetch(AGENT,u):continue
+            seen.add(u);time.sleep(5)
+            try:r=extract(get(u),u)
+            except urllib.error.HTTPError as e:
+                print("detail HTTP",e.code);return rows
+            if r:rows.append(r);print("candidate",r[:8],flush=True)
+    return rows
+if __name__=="__main__":
+    rows=main()
+    day=datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=9))).date().isoformat()
+    with open("rental-candidates.json","w",encoding="utf-8") as f:json.dump({"day":day,"rows":rows},f,ensure_ascii=False)
+    print("Candidates",len(rows),"coverage partial; seismic approval and commute unverified")
