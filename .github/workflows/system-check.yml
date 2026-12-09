@@ -1,0 +1,39 @@
+name: Japan Property Map system check
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+      - name: Python syntax
+        run: python -m compileall -q scripts
+      - name: Worker JavaScript syntax
+        run: |
+          for f in *.js; do
+            echo "Checking $f"
+            node --input-type=module --check < "$f" || exit 1
+          done
+      - name: HTML inline JavaScript syntax
+        run: |
+          python - <<'PY'
+          import re,pathlib,subprocess
+          for p in pathlib.Path('public').glob('*.html'):
+              for i,s in enumerate(re.findall(r'<script(?:\s[^>]*)?>(.*?)</script>',p.read_text(),re.S)):
+                  print(p,i,flush=True)
+                  subprocess.run(['node','--input-type=module','--check'],input=s,text=True,check=True)
+          PY
+      - name: Production read-only API smoke test
+        run: |
+          python - <<'PY'
+          import urllib.request,json
+          base='https://japan-property-map.unknownid2.workers.dev'
+          for path in ['/api/rentals','/api/rental-stats','/api/weeks','/api/market-stats']:
+              with urllib.request.urlopen(base+path,timeout=30) as r:
+                  data=json.load(r)
+                  assert isinstance(data,list),path
+                  print(path,r.status,len(data))
+          PY
