@@ -9,7 +9,8 @@ export async function rentalEnrich(env,manual=false){
  const access=String(r.access||'').normalize('NFKC');
  const m=access.match(/^(.+?)\/(.+?)駅?\s*(?:徒歩|歩)\s*(\d+)分/)||access.match(/^(.+?)\s*[「『]([^」』]+)[」』]\s*(?:徒歩|歩)\s*(\d+)分/);
  const n=access.match(/^([^\s]+)駅\s*(?:徒歩|歩)\s*(\d+)分\s*\(\s*([^()]+)\s*\)/);
- const station=(m?.[2]||n?.[1]||'').replace(/駅$/,'');const line=(m?.[1]||n?.[3]||'').replace(/\s*(?:など|等)\s*$/,'').trim();const walk=Number(m?.[3]||n?.[2]);if(!station||!line||!Number.isFinite(walk)){errors.push({id:r.id,reason:'access parse failed',access});continue;}
+ const b=access.match(/^([^\s]+)駅\s*バス\s*(\d+)分\s*(?:徒歩|歩)\s*(\d+)分\s*\(\s*([^()]+)\s*\)/);
+ const station=(m?.[2]||n?.[1]||b?.[1]||'').replace(/駅$/,'');const line=(m?.[1]||n?.[3]||b?.[4]||'').replace(/\s*(?:など|等)\s*$/,'').trim();const walk=(b?Number(b[2])+Number(b[3]):Number(m?.[3]||n?.[2]));if(!station||!line||!Number.isFinite(walk)){errors.push({id:r.id,reason:'access parse failed',access});continue;}
  const norm=s=>String(s||'').normalize('NFKC').replace(/\s/g,'').replace(/駅$/,'');
  try{
  const suggest=async name=>{const u=new URL('https://api.transit.ls8h.com/api/v1/locations/suggest');u.searchParams.set('q',name);u.searchParams.set('limit','30');const res=await fetch(u);if(!res.ok)throw Error('suggest HTTP '+res.status);return (await res.json()).stations.filter(s=>norm(s.name)===norm(name)&&s.kind!=='stop')};
@@ -20,7 +21,7 @@ export async function rentalEnrich(env,manual=false){
  const target=new URL('https://api.transit.ls8h.com/api/v1/plan');for(const [k,v] of Object.entries({from:hit.id,to:dest.id,time:'08:00',allowModes:'rail',maxTransfers:'2',numItineraries:'6'}))target.searchParams.set(k,v);
  const res=await fetch(target);if(!res.ok){errors.push({id:r.id,reason:'route HTTP '+res.status});if([403,429].includes(res.status))break;continue}const d=await res.json();
  const journeys=(d.journeys||[]).filter(j=>Number.isFinite(j.durationSecs)&&j.durationSecs>0&&j.durationSecs<=10800&&Number.isInteger(j.transferCount)&&j.transferCount<=2&&j.legs?.some(l=>l.kind==='transit')&&j.legs.filter(l=>l.kind==='transit').every(l=>l.mode==='rail'&&!/新幹線|shinkansen|bullet train/i.test(l.routeName||''))).sort((a,b)=>a.durationSecs-b.durationSecs);
- if(!journeys.length){errors.push({id:r.id,reason:'no qualifying journey',station,line,returned:(d.journeys||[]).length});continue;}const minutes=Math.ceil(journeys[0].durationSecs/60);
+ if(!journeys.length){errors.push({id:r.id,reason:'no qualifying journey',station,line,returned:(d.journeys||[]).length,journeys:(d.journeys||[]).map(j=>({minutes:Math.ceil(j.durationSecs/60),transfers:j.transferCount,modes:j.legs?.filter(l=>l.kind==='transit').map(l=>({mode:l.mode,route:l.routeName}))}))});continue;}const minutes=Math.ceil(journeys[0].durationSecs/60);
  await db.prepare("UPDATE rental_metadata SET station=?,train_min=?,access_min=?,transfers=?,total_min=? WHERE id=?").bind(station,minutes,walk,journeys[0].transferCount,walk+minutes,r.id).run();saved++;
  }catch(e){errors.push({id:r.id,reason:String(e)});if(/HTTP (403|429)/.test(String(e)))break}
  }
