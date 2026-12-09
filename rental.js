@@ -34,3 +34,5 @@ export async function niftyRentalProbe(env,region){
  // Diagnostic only: report rules for review before fetching listing pages.
  return {url,robots:text.slice(0,18000),saved:0,stage:'robots review required'};
 }
+
+export async function rentalHistory(env,source,id){if(!['SUUMO','NIFTY'].includes(source)||!id||id.length>128)return [];await rentalInit(env.DB);return (await env.DB.prepare("SELECT day,rent,management,rent+management AS total FROM rental_observations WHERE source=? AND listing_id=? ORDER BY day DESC LIMIT 365").bind(source,id).all()).results}
