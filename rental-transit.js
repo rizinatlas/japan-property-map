@@ -1,8 +1,9 @@
 export async function rentalEnrich(env,manual=false){
  const db=env.DB;
  await db.prepare("CREATE TABLE IF NOT EXISTS rental_metadata(id INTEGER PRIMARY KEY AUTOINCREMENT,source TEXT,listing_id TEXT,station TEXT,train_min INTEGER,access_min INTEGER,transfers INTEGER,total_min INTEGER,retry_after INTEGER DEFAULT 0,UNIQUE(source,listing_id))").run();
+ await db.prepare("CREATE TABLE IF NOT EXISTS rental_station_positions(source TEXT,listing_id TEXT,lat REAL,lng REAL,PRIMARY KEY(source,listing_id))").run();
  await db.prepare("INSERT OR IGNORE INTO rental_metadata(source,listing_id) SELECT DISTINCT source,listing_id FROM rental_observations").run();
- const rows=(await db.prepare("SELECT m.id,o.access FROM rental_metadata m JOIN rental_observations o ON o.source=m.source AND o.listing_id=m.listing_id WHERE m.train_min IS NULL AND (m.retry_after<=? OR ?=1) AND o.day=(SELECT MAX(day) FROM rental_observations WHERE source=m.source AND listing_id=m.listing_id) ORDER BY m.retry_after,m.id LIMIT 3").bind(Date.now(),manual?1:0).all()).results;
+ const rows=(await db.prepare("SELECT m.id,m.source,m.listing_id,o.access FROM rental_metadata m JOIN rental_observations o ON o.source=m.source AND o.listing_id=m.listing_id WHERE m.train_min IS NULL AND (m.retry_after<=? OR ?=1) AND o.day=(SELECT MAX(day) FROM rental_observations WHERE source=m.source AND listing_id=m.listing_id) ORDER BY m.retry_after,m.id LIMIT 3").bind(Date.now(),manual?1:0).all()).results;
  let saved=0;const errors=[];
  for(const r of rows){
  await db.prepare("UPDATE rental_metadata SET retry_after=? WHERE id=?").bind(Date.now()+86400000,r.id).run();
@@ -17,6 +18,7 @@ export async function rentalEnrich(env,manual=false){
  const candidates=await suggest(station);let hit;const ln=norm(line).replace(/^JR/,'').replace(/線$/,'');const aliases=['東北','東北本','宇都宮'].includes(ln)?['東北本','宇都宮','東北線']:ln==='つくばEX'?['つくばエクスプレス','つくばEX']:[ln];
  for(const s of candidates.slice(0,5)){const res=await fetch('https://api.transit.ls8h.com/api/v1/stations/'+encodeURIComponent(s.id));if(!res.ok)continue;const d=await res.json();if(d.routes?.some(r=>r.mode==='rail'&&ln&&aliases.some(a=>norm(r.name).includes(a)))){hit=d;break}}
  if(!hit){errors.push({id:r.id,reason:'station or line not verified',station,line,candidates:candidates.map(s=>s.name)});continue;}
+ if(Number.isFinite(hit.lat)&&Number.isFinite(hit.lon))await db.prepare("INSERT OR REPLACE INTO rental_station_positions VALUES (?,?,?,?)").bind(r.source,r.listing_id,hit.lat,hit.lon).run();
  const destinations=await suggest('新宿');const dest=destinations.find(s=>/JR|jreast/i.test(s.feedName+' '+s.feedId)&&Math.abs(s.lat-35.69)<.02&&Math.abs(s.lon-139.70)<.02);if(!dest){errors.push({id:r.id,reason:'Shinjuku not found'});continue;}
  const target=new URL('https://api.transit.ls8h.com/api/v1/plan');for(const [k,v] of Object.entries({from:hit.id,to:dest.id,time:'08:00',allowModes:'rail',maxTransfers:'2',numItineraries:'6'}))target.searchParams.set(k,v);
  const res=await fetch(target);if(!res.ok){errors.push({id:r.id,reason:'route HTTP '+res.status});if([403,429].includes(res.status))break;continue}const d=await res.json();
