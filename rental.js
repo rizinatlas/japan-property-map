@@ -25,3 +25,12 @@ export async function rentalCity(env,url){
 
 async function rentalCooldown(db,url){await db.prepare("CREATE TABLE IF NOT EXISTS rental_backoff(url TEXT PRIMARY KEY,until_ms INTEGER,status INTEGER)").run();const r=await db.prepare("SELECT * FROM rental_backoff WHERE url=? AND until_ms>?").bind(url,Date.now()).first();return r?{http:r.status,saved:0,links:[],retryAt:new Date(r.until_ms).toISOString(),reason:'source cooldown'}:null}
 async function rentalBackoff(db,url,res){if(![403,429,503].includes(res.status))return;const raw=res.headers.get('Retry-After');const n=raw&&/^\d+$/.test(raw)?Number(raw)*1000:raw?Date.parse(raw)-Date.now():0;const delay=Math.max(res.status===403?86400000:3600000,Number.isFinite(n)?n:0);await db.prepare("INSERT OR REPLACE INTO rental_backoff VALUES (?,?,?)").bind(url,Date.now()+delay,res.status).run()}
+
+export async function niftyRentalProbe(env,region){
+ if(!regions.includes(region))throw Error('invalid region');
+ const url='https://myhome.nifty.com/rent/ct_mansion/'+region+'/search/';
+ const robots=await fetch('https://myhome.nifty.com/robots.txt');if(!robots.ok)return {http:robots.status,reason:'robots unavailable',saved:0};
+ const text=await robots.text();
+ // Diagnostic only: report rules for review before fetching listing pages.
+ return {url,robots:text.slice(0,18000),saved:0,stage:'robots review required'};
+}
