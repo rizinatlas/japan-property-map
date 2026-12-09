@@ -30,6 +30,14 @@ def extract(body,url):
         if re.search(r'price|area|layout|address|madori|name|station|build|floor|traffic|access|fee|age',k,re.I) and not re.search(r'contact|shop|image|gallery|phone|client',k,re.I):
             try: fields[k]=json.loads(m[2])
             except ValueError: pass
+    labels={"管理費","修繕積立金","所在階","建物構造","構造","建築確認日","建築確認年月日","設備","設備・条件","特徴","備考"}
+    for i,part in enumerate(v.parts[:-1]):
+        label=part.strip().rstrip("：:")
+        if label not in labels: continue
+        value=v.parts[i+1].strip()
+        if value in labels or len(value)>500: continue
+        if label in ("管理費","修繕積立金") and not re.fullmatch(r"[0-9０-９,.，．万円\s]+(?:[/／]月)?",value): continue
+        fields.setdefault(label,value)
     return {"source":provider,"source_ids":sorted(ids),"url":url,"fields":fields,"title":re.findall(r'<title[^>]*>(.*?)</title>',body,re.S)[:1],"status":"unverified"}
 def main():
     import unicodedata
