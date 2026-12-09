@@ -1,6 +1,7 @@
 import urllib.request,urllib.error,urllib.robotparser,re,time,json,os,datetime,unicodedata
 from urllib.parse import urljoin
 from html.parser import HTMLParser
+from bs4 import BeautifulSoup
 BASE="https://myhome.nifty.com"
 AGENT="JapanPropertyMapResearch/0.1"
 REGIONS="tokyo saitama kanagawa chiba ibaraki gunma tochigi yamanashi".split()
@@ -45,6 +46,29 @@ def extract(doc,url):
             except ValueError:pass
         if not name:name=address+" "+layout
         return [url.rstrip("/").split("detail_")[-1],name,address,rent,fee,float(a[1]),layout,built,structure,access,url]
+def prefilter(body,region):
+    soup=BeautifulSoup(body,"html.parser")
+    pattern=re.compile(r"^/rent/"+region+r"/[a-z0-9_]+/detail_[a-f0-9]+/$")
+    decisions={}
+    for a in soup.select("a[href]"):
+        path=a.get("href","").split("?")[0]
+        if not pattern.fullmatch(path):continue
+        row=a.find_parent("tbody")
+        decision=None
+        if row and len({x.get("href","").split("?")[0] for x in row.select("a[href]") if pattern.fullmatch(x.get("href","").split("?")[0])})==1:
+            tr=row.find("tr")
+            cells=tr.find_all("td",recursive=False) if tr else []
+            if len(cells)>=6:
+                texts=[unicodedata.normalize("NFKC",x.get_text(" ",strip=True)) for x in cells]
+                la=re.fullmatch(r"(1R|[1-9](?:SLDK|SDK|LDK|DK|K|R))\s+([\d.]+)\s*m2",texts[3])
+                price=re.fullmatch(r"(\d+(?:\.\d+)?万円)\s+(\d[\d,]*円|無|なし|-)",texts[4])
+                if la and price:
+                    rent=yen(price[1]);fee=yen(price[2])
+                    if rent is not None:
+                        decision=not (la[1] not in ("2K","2DK","2LDK") or not 35<=float(la[2])<=60 or rent>100000 or (fee is not None and rent+fee>100000))
+        decisions.setdefault(path,[]).append(decision)
+    return {path for path,ds in decisions.items() if ds and all(d is False for d in ds)}
+
 def main():
     rp=urllib.robotparser.RobotFileParser();rp.parse(get(BASE+"/robots.txt").splitlines())
     rows=[];seen=set();deadline=time.monotonic()+2400
@@ -57,9 +81,11 @@ def main():
         except urllib.error.HTTPError as e:
             print("listing HTTP",e.code);return rows
         links=list(dict.fromkeys(re.findall(r"/rent/"+region+r"/[a-z0-9_]+/detail_[a-f0-9]+/",body)))
-        print(region,page,"links",len(links),flush=True)
+        excluded=prefilter(body,region)
+        print(region,page,"links",len(links),"prefilter excluded",len(excluded),flush=True)
         for path in links:
             if time.monotonic()>deadline:return rows
+            if path in excluded:continue
             u=urljoin(BASE,path)
             if u in seen or not rp.can_fetch(AGENT,u):continue
             seen.add(u);time.sleep(5)
