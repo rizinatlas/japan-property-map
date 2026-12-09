@@ -9,6 +9,10 @@ export async function rentalEnrich(env,manual=false){
  for(const r of rows){
  await db.prepare("UPDATE rental_metadata SET retry_after=? WHERE id=?").bind(Date.now()+86400000,r.id).run();
  const access=String(r.access||'').normalize('NFKC');
+ const first=access.split(/\s+(?=[^\s/]+線\/)/)[0];
+ const busFirst=first.match(/バス\s*(\d+)分/);
+ if(busFirst&&Number(busFirst[1])>20){errors.push({id:r.id,reason:'first listed bus access exceeds 20 minutes; other routes unverified'});continue;}
+ if(/車\s*\d+分/.test(first)&&!/(?:徒歩|歩|バス)\s*\d+分/.test(access)){errors.push({id:r.id,reason:'car-only listed access; excluded from commute calculation'});continue;}
  const m=access.match(/^(.+?)\/(.+?)駅?\s*(?:徒歩|歩)\s*(\d+)分/)||access.match(/^(.+?)\s*[「『]([^」』]+)[」』]\s*(?:徒歩|歩)\s*(\d+)分/);
  const n=access.match(/^([^\s]+)駅\s*(?:徒歩|歩)\s*(\d+)分\s*\(\s*([^()]+)\s*\)/);
  const b=access.match(/^([^\s]+)駅\s*バス\s*(\d+)分\s*(?:徒歩|歩)\s*(\d+)分\s*\(\s*([^()]+)\s*\)/);
