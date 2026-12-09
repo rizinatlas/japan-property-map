@@ -1,6 +1,11 @@
 name: Nifty rental collection
 on:
   workflow_dispatch:
+  schedule:
+    - cron: '0 23 * * *'
+concurrency:
+  group: nifty-rental-collection
+  cancel-in-progress: false
 permissions:
   contents: read
 jobs:
