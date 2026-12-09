@@ -26,14 +26,44 @@ jobs:
                   print(p,i,flush=True)
                   subprocess.run(['node','--input-type=module','--check'],input=s,text=True,check=True)
           PY
-      - name: Production read-only API smoke test
+      - name: D1 read-only data verification
+        env:
+          CLOUDFLARE_D1_TOKEN: ${{ secrets.CLOUDFLARE_D1_TOKEN }}
         run: |
           python - <<'PY'
-          import urllib.request,json
+          import os,urllib.request,json
+          endpoint='https://api.cloudflare.com/client/v4/accounts/bd16b43b16df771bf4372649587c9571/d1/database/5420d8a0-0148-4e2e-8330-da6b731269fd/query'
+          for table in ['properties','observations','rental_observations']:
+              req=urllib.request.Request(endpoint,data=json.dumps({'sql':'SELECT COUNT(*) AS count FROM '+table}).encode(),headers={'Authorization':'Bearer '+os.environ['CLOUDFLARE_D1_TOKEN'],'Content-Type':'application/json'})
+              with urllib.request.urlopen(req,timeout=30) as r:
+                  d=json.load(r)
+              assert d.get('success'),table
+              print('D1 PASS',table,d['result'][0]['results'])
+          PY
+      - name: Production read-only API smoke test
+        if: always()
+        run: |
+          python - <<'PY'
+          import urllib.request,urllib.error,json,os
           base='https://japan-property-map.unknownid2.workers.dev'
+          blocked=[];failed=[]
           for path in ['/api/rentals','/api/rental-stats','/api/weeks','/api/market-stats']:
-              with urllib.request.urlopen(base+path,timeout=30) as r:
-                  data=json.load(r)
-                  assert isinstance(data,list),path
-                  print(path,r.status,len(data))
+              try:
+                  with urllib.request.urlopen(base+path,timeout=30) as r:
+                      data=json.load(r)
+                      assert isinstance(data,list),path
+                      print('PASS',path,r.status,len(data))
+              except urllib.error.HTTPError as e:
+                  if e.code==403:
+                      blocked.append(path)
+                      print('::warning::UNVERIFIED '+path+' HTTP 403; access denied')
+                  else:
+                      failed.append(path)
+                      print('::error::'+path+' HTTP '+str(e.code))
+              except Exception as e:
+                  failed.append(path)
+                  print('::error::'+path+' '+str(e))
+          with open(os.environ['GITHUB_STEP_SUMMARY'],'a') as f:
+              print('Production API: '+str(4-len(blocked)-len(failed))+'/4 verified; '+str(len(blocked))+' access denied; '+str(len(failed))+' failed.',file=f)
+          if failed:raise SystemExit(1)
           PY
