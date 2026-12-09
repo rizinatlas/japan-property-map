@@ -25,11 +25,18 @@ def parse(body,url):
             rent=yen(txt(r,".cassetteitem_price--rent"));fee=yen(txt(r,".cassetteitem_price--administration"));layout=txt(r,".cassetteitem_madori");a=re.match(r"[\d.]+",txt(r,".cassetteitem_menseki"))
             link=next((x.get("href") for x in r.select("a[href]") if re.search(r"/chintai/bc_\d+/",x.get("href",""))),None)
             if not link:
+                raw=str(r)
+                match=re.search(r"/chintai/bc_(\d+)/?",raw)
+                if match:link="/chintai/bc_"+match[1]+"/"
+            if not link:
                 parent=r.find_parent("tbody")
                 if parent:
                     links=list(dict.fromkeys(x.get("href") for x in parent.select("a[href]") if re.search(r"/chintai/bc_\d+/",x.get("href",""))))
                     if len(links)==1:link=links[0]
-            if "sc_ome/" in url:print("PARSE",repr((name,address,rent,fee,layout,a[0] if a else None,link)),flush=True)
+            if "sc_ome/" in url and not link and rent and fee is not None and rent+fee<=100000 and layout in ("2K","2DK","2LDK"):
+                print("ROW HTML",str(r)[:10000],flush=True)
+                print("NEXT ROW",str(r.find_next_sibling("tr"))[:4000],flush=True)
+                print("PARENT ATTRS",repr(r.find_parent("tbody").attrs if r.find_parent("tbody") else {}),flush=True)
             if not(name and address and link and rent is not None and fee is not None and 0<rent and rent+fee<=100000 and a and 35<=float(a[0])<=60 and layout in ("2K","2DK","2LDK")):continue
             yield [re.search(r"bc_(\d+)",link)[1],name,address,rent,fee,float(a[0]),layout,built,None,access,urljoin(url,link)]
 def main():
