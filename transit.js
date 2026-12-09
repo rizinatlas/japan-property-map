@@ -18,8 +18,17 @@ export async function transit(env){
  let cached=await db.prepare("SELECT * FROM station_routes_jp WHERE station_key=? AND updated>?").bind(stationKey,Date.now()-7*86400000).first();
  if(!cached){
  try{
- const g=new URL('https://maps.googleapis.com/maps/api/geocode/json');g.searchParams.set('address',stationKey);g.searchParams.set('region','jp');g.searchParams.set('key',key);
- const data=await (await fetch(g)).json();const hit=data.results?.[0];if(data.status!=='OK'||!hit||hit.partial_match||!hit.types?.some(t=>['train_station','transit_station','subway_station','light_rail_station'].includes(t))){errors.push({id:r.id,status:data.status,reason:'station not verified',station:stationKey,types:hit?.types});continue}
+ const prefecture=r.address.match(/^.*?[都道府県]/)?.[0]||'';
+ const normalize=s=>String(s||'').normalize('NFKC').replace(/\s/g,'').replace(/駅$/,'');
+ let hit,data;
+ for(const query of [stationKey,prefecture+' '+(m?.[1]||'')+' '+station+'駅',prefecture+' '+station+'駅']){
+ const g=new URL('https://maps.googleapis.com/maps/api/geocode/json');g.searchParams.set('address',query);g.searchParams.set('region','jp');g.searchParams.set('language','ja');g.searchParams.set('key',key);
+ data=await (await fetch(g)).json();
+ hit=data.results?.find(h=>!h.partial_match&&h.types?.some(t=>['train_station','transit_station','subway_station','light_rail_station'].includes(t))&&h.address_components?.some(v=>normalize(v.long_name)===normalize(station)));
+ if(hit)break;
+ if(['OVER_QUERY_LIMIT','REQUEST_DENIED'].includes(data.status))break;
+ }
+ if(!hit){errors.push({id:r.id,status:data?.status,reason:'station not verified after regional retry',station:stationKey});continue}
  const {lat,lng}=hit.geometry.location;
  const target=new URL('https://api.transit.ls8h.com/api/v1/plan');target.searchParams.set('from','geo:'+lat+','+lng);target.searchParams.set('to','geo:35.6896,139.7006');
  const res=await fetch(target);const d=await res.json();
