@@ -16,9 +16,10 @@ export async function rentalEnrich(env,manual=false){
  const norm=s=>String(s||'').normalize('NFKC').replace(/\s/g,'').replace(/駅$/,'');
  try{
  const suggest=async name=>{const u=new URL('https://api.transit.ls8h.com/api/v1/locations/suggest');u.searchParams.set('q',name);u.searchParams.set('limit','30');const res=await fetch(u);if(!res.ok)throw Error('suggest HTTP '+res.status);return (await res.json()).stations.filter(s=>norm(s.name)===norm(name)&&s.kind!=='stop')};
- const candidates=await suggest(station);let hit;const ln=norm(line).replace(/^JR/,'').replace(/線$/,'');const aliases=['東北','東北本','宇都宮'].includes(ln)?['東北本','宇都宮','東北線']:ln==='つくばEX'?['つくばエクスプレス','つくばEX']:[ln];
+ let candidates=await suggest(station);if(!candidates.length)candidates=await suggest(station+'駅');let hit;const ln=norm(line).replace(/^JR/,'').replace(/線$/,'');const aliases=['東北','東北本','宇都宮'].includes(ln)?['東北本','宇都宮','東北線']:ln==='つくばEX'?['つくばエクスプレス','つくばEX']:['東武東上','東上'].includes(ln)?['東武東上','東上線']:['京王井の頭','井の頭'].includes(ln)?['井の頭']:[ln];
  for(const s of candidates.slice(0,5)){const res=await fetch('https://api.transit.ls8h.com/api/v1/stations/'+encodeURIComponent(s.id));if(!res.ok)continue;const d=await res.json();if(d.routes?.some(r=>r.mode==='rail'&&ln&&aliases.some(a=>norm(r.name).includes(a)))){hit=d;break}}
  if(!hit){errors.push({id:r.id,reason:'station or line not verified',station,line,candidates:candidates.map(s=>s.name)});continue;}
+ await db.prepare('UPDATE rental_metadata SET station=?,access_min=? WHERE id=?').bind(station,walk,r.id).run();
  if(Number.isFinite(hit.lat)&&Number.isFinite(hit.lon))await db.prepare("INSERT OR REPLACE INTO rental_station_positions VALUES (?,?,?,?)").bind(r.source,r.listing_id,hit.lat,hit.lon).run();
  const cached=await db.prepare("SELECT minutes,transfers FROM rental_route_cache WHERE station_id=? AND updated>? AND minutes BETWEEN 1 AND 180 AND transfers BETWEEN 0 AND 2").bind(hit.id,Date.now()-7*86400000).first();
  if(cached){await db.prepare("UPDATE rental_metadata SET station=?,train_min=?,access_min=?,transfers=?,total_min=? WHERE id=?").bind(station,cached.minutes,walk,cached.transfers,walk+cached.minutes,r.id).run();saved++;cacheHits++;continue;}
